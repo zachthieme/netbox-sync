@@ -27,7 +27,12 @@ type Scanner struct {
 type Result struct {
 	Devices, Online, Strangers int
 	NewNotes, Resolved         []string // "device: note"
+	WentOffline, BackOnline    []string // device names
 }
+
+// Most devices "gone" at once means UniFi or Kubernetes answered with a partial
+// picture, not that the house lost power while the cluster stayed up.
+const maxGone = 0.5
 
 type schemaIDs struct{ observed, discovered int }
 
@@ -40,6 +45,9 @@ func (s *Scanner) Run(ctx context.Context) (Result, error) {
 		return res, err
 	}
 	facts, strangers := Observe(snap)
+	if err := sane(snap, facts); err != nil {
+		return res, err
+	}
 
 	primaryOf := map[int]NBDevice{} // observed IP id -> device using it as primary
 	for _, d := range snap.NBDevices {
@@ -57,6 +65,7 @@ func (s *Scanner) Run(ctx context.Context) (Result, error) {
 		}
 		s.address(ctx, f, ipObjs, primaryOf, snap.Prefixes, ids)
 		s.facts(ctx, f, &res)
+		s.status(ctx, f, &res)
 	}
 
 	claimed := map[string]bool{}
@@ -281,16 +290,49 @@ func (s *Scanner) facts(ctx context.Context, f *Facts, res *Result) {
 			res.Resolved = append(res.Resolved, d.Name+": "+oldNote)
 		}
 	}
-	if on, ok := diff["online"].(bool); ok {
-		if was, known := d.Custom["online"].(bool); known && was != on {
-			if on {
-				nb.Journal(ctx, "dcim.device", d.ID, "info", "Back online")
-			} else {
-				nb.Journal(ctx, "dcim.device", d.ID, "warning", "Went offline")
+	s.logf("%s: %v", d.Name, diff)
+}
+
+// status moves a device between active and offline, with a journal entry.
+func (s *Scanner) status(ctx context.Context, f *Facts, res *Result) {
+	if f.Status == "" {
+		return
+	}
+	nb, d := s.NB, f.Device
+	if f.Status == "offline" {
+		nb.Message = "netbox-sync scan: " + d.Name + " not seen by UniFi or Kubernetes"
+	} else {
+		nb.Message = "netbox-sync scan: " + d.Name + " seen again"
+	}
+	nb.Update(ctx, "dcim/devices/", obj{"id": d.ID, "display": d.Name, "status": d.Status}, obj{"status": f.Status})
+	if f.Status == "offline" {
+		nb.Journal(ctx, "dcim.device", d.ID, "warning", "Went offline: not seen by UniFi or Kubernetes at the daily scan")
+		res.WentOffline = append(res.WentOffline, d.Name)
+	} else {
+		nb.Journal(ctx, "dcim.device", d.ID, "success", "Back online")
+		res.BackOnline = append(res.BackOnline, d.Name)
+	}
+	s.logf("%s: status %s -> %s", d.Name, d.Status, f.Status)
+}
+
+// sane refuses a run whose sources look broken, before anything is marked offline.
+func sane(snap Snapshot, facts []Facts) error {
+	if len(snap.Devices) == 0 || len(snap.Stations) == 0 {
+		return fmt.Errorf("UniFi returned %d devices and %d clients: not trusting an empty answer", len(snap.Devices), len(snap.Stations))
+	}
+	active, gone := 0, 0
+	for _, f := range facts {
+		if f.Observable && f.Device.Status == "active" {
+			active++
+			if !f.Online {
+				gone++
 			}
 		}
 	}
-	s.logf("%s: %v", d.Name, diff)
+	if active >= 4 && float64(gone) > maxGone*float64(active) {
+		return fmt.Errorf("%d of %d active devices not seen: UniFi or Kubernetes looks partly down, so nothing was marked offline", gone, active)
+	}
+	return nil
 }
 
 // strangers records clients no device claims as "discovered" addresses.
@@ -366,6 +408,12 @@ func (s *Scanner) summary(ctx context.Context, res Result) {
 	}
 	for _, n := range res.Resolved {
 		b.WriteString("\n- Resolved: " + n)
+	}
+	for _, n := range res.WentOffline {
+		b.WriteString("\n- Went offline: " + n)
+	}
+	for _, n := range res.BackOnline {
+		b.WriteString("\n- Back online: " + n)
 	}
 	nb.Message = "netbox-sync scan: summary"
 	nb.Journal(ctx, "dcim.site", netbox.ID(sites[0]), "info", b.String())

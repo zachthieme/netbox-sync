@@ -42,6 +42,7 @@ func TestParseErrors(t *testing.T) {
 		"bad end":       {"[interface, SW-B, Port 3]", "[cable, SW-B, Port 3]"},
 		"bad color":     {"color: pink", "color: mauve"},
 		"bad length":    {`"6 in"`, `"six in"`},
+		"offline":       {"location: Office}", "location: Office, status: offline}"},
 	} {
 		if _, err := Parse([]byte(strings.Replace(good, edit[0], edit[1], 1))); err == nil {
 			t.Errorf("%s: no error", name)

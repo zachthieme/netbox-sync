@@ -73,8 +73,8 @@ func TestObserve(t *testing.T) {
 	if p := f["Patch panel"]; p.Observable || len(p.Notes) != 0 {
 		t.Errorf("patch panel should be invisible to the scan: %+v", p)
 	}
-	if l := f["LoRaWAN gateway"]; !l.Observable || l.Online || len(l.Notes) != 0 {
-		t.Errorf("planned and off is expected, no note: %+v", l)
+	if l := f["LoRaWAN gateway"]; !l.Observable || l.Online || len(l.Notes) != 0 || l.Status != "" {
+		t.Errorf("planned and off is expected, no note or status change: %+v", l)
 	}
 	if g := f["GW-Closet"]; g.IP != "" || len(g.Notes) != 0 {
 		t.Errorf("WAN address must not count as the gateway's address: %+v", g)
@@ -91,18 +91,22 @@ func TestObserve(t *testing.T) {
 	}
 }
 
-func TestObserveNotes(t *testing.T) {
+func TestObserveStatus(t *testing.T) {
 	s := snapshot()
-	s.NBDevices[0].IP = "10.0.0.99"   // declared, differs
+	s.NBDevices[0].IP = "10.0.0.99"   // declared, differs, but the switch is down
 	s.NBDevices[1].Status = "offline" // but it's up
 	s.Nodes[0].ControlPlane = true    // NetBox says worker
 	s.Devices[0].State = 0            // SW-Closet disconnected
+	s.Stations = append(s.Stations, unifi.Station{MAC: "2c:c4:07:00:26:a0", IP: "10.0.0.77", Wired: true})
 	f := byName(func() []Facts { fs, _ := Observe(s); return fs }())
-	if n := strings.Join(f["SW-Closet"].Notes, "; "); n != "Not seen on the network" {
-		t.Errorf("SW-Closet notes: %q", n)
+	if sw := f["SW-Closet"]; sw.Status != "offline" || len(sw.Notes) != 0 {
+		t.Errorf("down switch: want offline, no note (a stale address isn't news): %+v", sw)
 	}
-	if n := f["AP-Garage"].Notes; !slices.Contains(n, "Online, but NetBox status is offline") {
-		t.Errorf("AP-Garage notes: %q", n)
+	if g := f["AP-Garage"]; g.Status != "active" || len(g.Notes) != 0 {
+		t.Errorf("offline AP seen again: want active, no note: %+v", g)
+	}
+	if l := f["LoRaWAN gateway"]; l.Status != "" || !slices.Contains(l.Notes, "Online, but NetBox status is planned") {
+		t.Errorf("planned device online: want a note, status left alone: %+v", l)
 	}
 	if n := strings.Join(f["talos-ort-uw3"].Notes, "; "); !strings.Contains(n, "control-plane node; NetBox role is k8s-worker") {
 		t.Errorf("node notes: %q", n)
@@ -125,5 +129,25 @@ func TestWithMask(t *testing.T) {
 	}
 	if got := WithMask("192.168.1.1", ps); got != "192.168.1.1/32" {
 		t.Errorf("got %s", got)
+	}
+}
+
+func TestSane(t *testing.T) {
+	s := snapshot()
+	facts, _ := Observe(s)
+	if err := sane(s, facts); err != nil {
+		t.Errorf("normal run refused: %v", err)
+	}
+	empty := s
+	empty.Stations = nil
+	if err := sane(empty, facts); err == nil {
+		t.Error("empty client list accepted")
+	}
+	var many []Facts
+	for i := 0; i < 6; i++ {
+		many = append(many, Facts{Device: NBDevice{Status: "active"}, Observable: true, Online: i < 2})
+	}
+	if err := sane(s, many); err == nil {
+		t.Error("4 of 6 devices gone accepted")
 	}
 }

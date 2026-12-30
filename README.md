@@ -20,6 +20,13 @@ NETBOX_TOKEN="$(security find-generic-password -s netbox-api-token -w)" \
 
 The scan never moves cables or devices, so it can't fight `apply`. It owns only:
 
+- **Status, between Active and Offline.** An active device the network doesn't see goes
+  Offline; an offline one seen again goes back to Active, each with a journal entry.
+  Other statuses (planned, decommissioning, ...) are plans and belong to the inventory,
+  which can't say `offline`; `apply` leaves a device the scan made Offline alone. If
+  UniFi answers with no clients, or more than half the active devices seem gone at once,
+  the scan stops and changes nothing: that looks like a broken source, not an outage.
+
 - **Custom fields on devices** (group "Network scan"): `online`, `software` (firmware or
   Talos and kubelet version), `seen_on` (switch port, AP or uplink as UniFi reports it)
   and `sync_note`.
@@ -34,8 +41,7 @@ journal entry to the device. It adds a "Resolved" entry when the disagreement cl
 checks for:
 
 - a device seen on a different switch port, or at a different address;
-- a device online while NetBox says offline or planned;
-- an active device that isn't seen;
+- a device online while NetBox says it's planned, staged or failed;
 - a node whose Kubernetes role differs from NetBox's.
 
 Fix these by editing the inventory and running `apply`.

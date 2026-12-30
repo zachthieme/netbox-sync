@@ -62,7 +62,11 @@ type Facts struct {
 	SeenOn     string
 	IP         string // observed address, "" if none
 	IPIface    int    // interface to put it on
-	Notes      []string
+	// Status is the Status to set: "offline" for an active device not seen,
+	// "active" for an offline one seen again, "" to leave it. The scan owns only
+	// active and offline; planned, decommissioning and the rest are plans.
+	Status string
+	Notes  []string
 }
 
 // Stranger is a client no NetBox device claims.
@@ -194,10 +198,12 @@ func Observe(s Snapshot) ([]Facts, []Stranger) {
 			f.Notes = append(f.Notes, fmt.Sprintf("Seen at %s, but NetBox has %s", f.IP, d.IP))
 		}
 		switch {
-		case f.Online && d.Status != "active" && d.Status != "":
+		case f.Observable && !f.Online && d.Status == "active":
+			f.Status = "offline"
+		case f.Online && d.Status == "offline":
+			f.Status = "active"
+		case f.Online && notDeployed[d.Status]:
 			f.Notes = append(f.Notes, "Online, but NetBox status is "+d.Status)
-		case !f.Online && f.Observable && d.Status == "active":
-			f.Notes = append(f.Notes, "Not seen on the network")
 		}
 		facts = append(facts, f)
 	}
@@ -216,6 +222,10 @@ func Observe(s Snapshot) ([]Facts, []Stranger) {
 	slices.SortFunc(strangers, func(a, b Stranger) int { return strings.Compare(a.MAC, b.MAC) })
 	return facts, strangers
 }
+
+// Statuses that mean "not in service yet": being seen online is worth a note,
+// since only a person can say the work is done.
+var notDeployed = map[string]bool{"planned": true, "staged": true, "inventory": true, "failed": true}
 
 var portNum = regexp.MustCompile(`^(Port|SFP\+) (\d+)( \(.*\))?$`)
 

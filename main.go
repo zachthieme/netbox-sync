@@ -127,6 +127,12 @@ func runScan(ctx context.Context, nb *netbox.Client, out io.Writer) error {
 	for _, n := range res.Resolved {
 		_, _ = fmt.Fprintln(out, "resolved:", n)
 	}
+	for _, n := range res.WentOffline {
+		_, _ = fmt.Fprintln(out, "went offline:", n)
+	}
+	for _, n := range res.BackOnline {
+		_, _ = fmt.Fprintln(out, "back online:", n)
+	}
 	return nil
 }
 
