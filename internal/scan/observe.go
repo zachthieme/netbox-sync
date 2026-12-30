@@ -62,11 +62,7 @@ type Facts struct {
 	SeenOn     string
 	IP         string // observed address, "" if none
 	IPIface    int    // interface to put it on
-	// Status is the Status to set: "offline" for an active device not seen,
-	// "active" for an offline one seen again, "" to leave it. The scan owns only
-	// active and offline; planned, decommissioning and the rest are plans.
-	Status string
-	Notes  []string
+	Notes      []string
 }
 
 // Stranger is a client no NetBox device claims.
@@ -104,8 +100,8 @@ func Observe(s Snapshot) ([]Facts, []Stranger) {
 			sw := seenName(st.SwMAC)
 			return sw + " " + port(sw, st.SwPort)
 		}
-		if st.APMAC != "" {
-			return fmt.Sprintf("%s Wi-Fi (%s)", seenName(st.APMAC), st.ESSID)
+		if st.APMAC != "" { // not the AP: roaming between APs isn't a change worth logging
+			return fmt.Sprintf("Wi-Fi (%s)", st.ESSID)
 		}
 		return ""
 	}
@@ -183,7 +179,7 @@ func Observe(s Snapshot) ([]Facts, []Stranger) {
 		}
 
 		// Disagreements with the declared layout.
-		if f.SeenOn != "" && !strings.HasPrefix(f.SeenOn, "Wi-Fi") && !strings.Contains(f.SeenOn, " Wi-Fi (") &&
+		if f.SeenOn != "" && !strings.HasPrefix(f.SeenOn, "Wi-Fi") &&
 			!slices.Contains(d.Links, f.SeenOn) {
 			switch {
 			case len(d.Links) == 0:
@@ -197,12 +193,10 @@ func Observe(s Snapshot) ([]Facts, []Stranger) {
 		if f.IP != "" && d.IP != "" && !d.IPObserved && f.IP != d.IP {
 			f.Notes = append(f.Notes, fmt.Sprintf("Seen at %s, but NetBox has %s", f.IP, d.IP))
 		}
-		switch {
-		case f.Observable && !f.Online && d.Status == "active":
-			f.Status = "offline"
-		case f.Online && d.Status == "offline":
-			f.Status = "active"
-		case f.Online && notDeployed[d.Status]:
+		// Status is intent, set by the inventory; Online is what was seen. Only a
+		// device meant to be out of service but online is worth a note: an active
+		// device that's down already shows as Online = false.
+		if f.Online && notInService[d.Status] {
 			f.Notes = append(f.Notes, "Online, but NetBox status is "+d.Status)
 		}
 		facts = append(facts, f)
@@ -223,9 +217,9 @@ func Observe(s Snapshot) ([]Facts, []Stranger) {
 	return facts, strangers
 }
 
-// Statuses that mean "not in service yet": being seen online is worth a note,
-// since only a person can say the work is done.
-var notDeployed = map[string]bool{"planned": true, "staged": true, "inventory": true, "failed": true}
+// Statuses that mean "not in service": being seen online is worth a note, since
+// only a person can say the work is done.
+var notInService = map[string]bool{"planned": true, "staged": true, "inventory": true, "failed": true, "offline": true}
 
 var portNum = regexp.MustCompile(`^(Port|SFP\+) (\d+)( \(.*\))?$`)
 

@@ -20,6 +20,7 @@ import (
 	"sort"
 	"syscall"
 	"time"
+	_ "time/tzdata" // dates in the container's TZ; distroless has no zone files
 
 	"github.com/zachthieme/netbox-sync/internal/apply"
 	"github.com/zachthieme/netbox-sync/internal/inventory"

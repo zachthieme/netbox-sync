@@ -113,12 +113,6 @@ func (a *applier) run() {
 		data := obj{"device_type": typeID[d.Type], "role": role[d.Role], "site": site,
 			"status": or(d.Status, "active"), "serial": d.Serial, "description": truncate(d.Description, 200),
 			"comments": or(d.Comments, d.Description)}
-		// The daily scan owns active <-> offline: don't undo its "offline".
-		if data["status"] == "active" {
-			if cur := a.nb.Find(a.ctx, "dcim/devices/", obj{"name": d.Name}); netbox.Str(cur, "status") == "offline" {
-				delete(data, "status")
-			}
-		}
 		if d.Location != "" {
 			data["location"] = loc[d.Location]
 		}

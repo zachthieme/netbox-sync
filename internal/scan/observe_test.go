@@ -73,8 +73,8 @@ func TestObserve(t *testing.T) {
 	if p := f["Patch panel"]; p.Observable || len(p.Notes) != 0 {
 		t.Errorf("patch panel should be invisible to the scan: %+v", p)
 	}
-	if l := f["LoRaWAN gateway"]; !l.Observable || l.Online || len(l.Notes) != 0 || l.Status != "" {
-		t.Errorf("planned and off is expected, no note or status change: %+v", l)
+	if l := f["LoRaWAN gateway"]; !l.Observable || l.Online || len(l.Notes) != 0 {
+		t.Errorf("planned and off is expected, no note: %+v", l)
 	}
 	if g := f["GW-Closet"]; g.IP != "" || len(g.Notes) != 0 {
 		t.Errorf("WAN address must not count as the gateway's address: %+v", g)
@@ -91,22 +91,22 @@ func TestObserve(t *testing.T) {
 	}
 }
 
-func TestObserveStatus(t *testing.T) {
+func TestObserveIntent(t *testing.T) {
 	s := snapshot()
 	s.NBDevices[0].IP = "10.0.0.99"   // declared, differs, but the switch is down
-	s.NBDevices[1].Status = "offline" // but it's up
+	s.NBDevices[1].Status = "offline" // someone set it, but it's up
 	s.Nodes[0].ControlPlane = true    // NetBox says worker
 	s.Devices[0].State = 0            // SW-Closet disconnected
 	s.Stations = append(s.Stations, unifi.Station{MAC: "2c:c4:07:00:26:a0", IP: "10.0.0.77", Wired: true})
 	f := byName(func() []Facts { fs, _ := Observe(s); return fs }())
-	if sw := f["SW-Closet"]; sw.Status != "offline" || len(sw.Notes) != 0 {
-		t.Errorf("down switch: want offline, no note (a stale address isn't news): %+v", sw)
+	if sw := f["SW-Closet"]; sw.Online || len(sw.Notes) != 0 {
+		t.Errorf("down switch: want Online false and no note (Online says it): %+v", sw)
 	}
-	if g := f["AP-Garage"]; g.Status != "active" || len(g.Notes) != 0 {
-		t.Errorf("offline AP seen again: want active, no note: %+v", g)
+	if g := f["AP-Garage"]; !slices.Contains(g.Notes, "Online, but NetBox status is offline") {
+		t.Errorf("AP marked offline but up: want a note: %+v", g)
 	}
-	if l := f["LoRaWAN gateway"]; l.Status != "" || !slices.Contains(l.Notes, "Online, but NetBox status is planned") {
-		t.Errorf("planned device online: want a note, status left alone: %+v", l)
+	if l := f["LoRaWAN gateway"]; !slices.Contains(l.Notes, "Online, but NetBox status is planned") {
+		t.Errorf("planned device online: want a note: %+v", l)
 	}
 	if n := strings.Join(f["talos-ort-uw3"].Notes, "; "); !strings.Contains(n, "control-plane node; NetBox role is k8s-worker") {
 		t.Errorf("node notes: %q", n)
@@ -149,5 +149,42 @@ func TestSane(t *testing.T) {
 	}
 	if err := sane(s, many); err == nil {
 		t.Error("4 of 6 devices gone accepted")
+	}
+}
+
+func TestFieldChanges(t *testing.T) {
+	base := Facts{Observable: true, Online: true, SeenOn: "SW-Closet Port 1", Software: "UniFi 7",
+		Device: NBDevice{Custom: map[string]any{"online": true, "seen_on": "SW-Closet Port 1", "software": "UniFi 7",
+			"sync_note": nil, "offline_since": nil}}}
+	if d := FieldChanges(base, "2026-12-31"); len(d) != 0 {
+		t.Errorf("nothing changed, want no writes: %v", d)
+	}
+
+	down := base
+	down.Online, down.SeenOn = false, ""
+	d := FieldChanges(down, "2026-12-31")
+	if d["online"] != false || d["offline_since"] != "2026-12-31" || d["seen_on"] != "" || len(d) != 3 {
+		t.Errorf("went down: %v", d)
+	}
+
+	still := down
+	still.Device.Custom = map[string]any{"online": false, "seen_on": nil, "software": "UniFi 7", "offline_since": "2026-12-31"}
+	if d := FieldChanges(still, "2027-01-05"); len(d) != 0 {
+		t.Errorf("still down days later: want no writes, got %v", d)
+	}
+
+	back := base
+	back.Device.Custom = still.Device.Custom
+	d = FieldChanges(back, "2027-01-06")
+	if d["online"] != true || d["seen_on"] != "SW-Closet Port 1" || len(d) != 3 {
+		t.Errorf("came back: %v", d)
+	}
+	if v, ok := d["offline_since"]; !ok || v != nil {
+		t.Errorf("came back: offline_since should be cleared, got %v", d)
+	}
+
+	hidden := Facts{Device: NBDevice{Custom: map[string]any{}}}
+	if d := FieldChanges(hidden, "2026-12-31"); len(d) != 0 {
+		t.Errorf("a device the scan can't see gets no fields: %v", d)
 	}
 }

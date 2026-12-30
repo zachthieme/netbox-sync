@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/zachthieme/netbox-sync/internal/kube"
 	"github.com/zachthieme/netbox-sync/internal/netbox"
@@ -29,6 +30,9 @@ type Result struct {
 	NewNotes, Resolved         []string // "device: note"
 	WentOffline, BackOnline    []string // device names
 }
+
+// Today is the date written to Offline since; a variable so tests can fix it.
+var Today = func() string { return time.Now().Format(time.DateOnly) }
 
 // Most devices "gone" at once means UniFi or Kubernetes answered with a partial
 // picture, not that the house lost power while the cluster stayed up.
@@ -65,7 +69,6 @@ func (s *Scanner) Run(ctx context.Context) (Result, error) {
 		}
 		s.address(ctx, f, ipObjs, primaryOf, snap.Prefixes, ids)
 		s.facts(ctx, f, &res)
-		s.status(ctx, f, &res)
 	}
 
 	claimed := map[string]bool{}
@@ -112,6 +115,7 @@ func (s *Scanner) schema(ctx context.Context) schemaIDs {
 	field("online", "Online", "boolean", "dcim.device", "Seen by UniFi or Ready in Kubernetes at the last scan", 100)
 	field("software", "Software", "text", "dcim.device", "Firmware or OS version reported at the last scan", 110)
 	field("seen_on", "Seen on", "text", "dcim.device", "Where the network sees it: switch port, AP or uplink", 120)
+	field("offline_since", "Offline since", "date", "dcim.device", "Date the scan first found it offline; cleared when it's seen again", 105)
 	field("sync_note", "Scan note", "longtext", "dcim.device", "Where what the network reports disagrees with NetBox; also in the journal", 130)
 	field("mac", "MAC", "text", "ipam.ipaddress", "MAC address of the client using this address", 100)
 	return ids
@@ -253,20 +257,7 @@ func (s *Scanner) address(ctx context.Context, f *Facts, ipObjs map[int]obj, pri
 // or online state changes.
 func (s *Scanner) facts(ctx context.Context, f *Facts, res *Result) {
 	d := f.Device
-	want := obj{"sync_note": strings.Join(f.Notes, "; ")}
-	if f.Observable {
-		want["online"] = f.Online
-		want["seen_on"] = f.SeenOn
-		if f.Software != "" {
-			want["software"] = f.Software
-		}
-	}
-	diff := obj{}
-	for k, v := range want {
-		if !sameField(d.Custom[k], v) {
-			diff[k] = v
-		}
-	}
+	diff := FieldChanges(*f, Today())
 	if len(diff) == 0 {
 		return
 	}
@@ -290,29 +281,51 @@ func (s *Scanner) facts(ctx context.Context, f *Facts, res *Result) {
 			res.Resolved = append(res.Resolved, d.Name+": "+oldNote)
 		}
 	}
+	if on, ok := diff["online"].(bool); ok {
+		if was, known := d.Custom["online"].(bool); known && was != on {
+			if on {
+				msg := "Back online"
+				if since, _ := d.Custom["offline_since"].(string); since != "" {
+					msg += " (offline since " + since + ")"
+				}
+				nb.Journal(ctx, "dcim.device", d.ID, "success", msg)
+				res.BackOnline = append(res.BackOnline, d.Name)
+			} else {
+				nb.Journal(ctx, "dcim.device", d.ID, "warning", "Went offline: not seen by UniFi or Kubernetes at the daily scan")
+				res.WentOffline = append(res.WentOffline, d.Name)
+			}
+		}
+	}
 	s.logf("%s: %v", d.Name, diff)
 }
 
-// status moves a device between active and offline, with a journal entry.
-func (s *Scanner) status(ctx context.Context, f *Facts, res *Result) {
-	if f.Status == "" {
-		return
+// FieldChanges is the custom fields to write for a device: only those whose
+// value differs from what NetBox has. Offline since is set the first time the
+// device is found offline and cleared when it's seen again, never rewritten.
+func FieldChanges(f Facts, today string) obj {
+	cur := f.Device.Custom
+	want := obj{"sync_note": strings.Join(f.Notes, "; ")}
+	if f.Observable {
+		want["online"] = f.Online
+		want["seen_on"] = f.SeenOn
+		if f.Software != "" {
+			want["software"] = f.Software
+		}
+		since, _ := cur["offline_since"].(string)
+		switch {
+		case f.Online:
+			want["offline_since"] = nil
+		case since == "":
+			want["offline_since"] = today
+		}
 	}
-	nb, d := s.NB, f.Device
-	if f.Status == "offline" {
-		nb.Message = "netbox-sync scan: " + d.Name + " not seen by UniFi or Kubernetes"
-	} else {
-		nb.Message = "netbox-sync scan: " + d.Name + " seen again"
+	diff := obj{}
+	for k, v := range want {
+		if !sameField(cur[k], v) {
+			diff[k] = v
+		}
 	}
-	nb.Update(ctx, "dcim/devices/", obj{"id": d.ID, "display": d.Name, "status": d.Status}, obj{"status": f.Status})
-	if f.Status == "offline" {
-		nb.Journal(ctx, "dcim.device", d.ID, "warning", "Went offline: not seen by UniFi or Kubernetes at the daily scan")
-		res.WentOffline = append(res.WentOffline, d.Name)
-	} else {
-		nb.Journal(ctx, "dcim.device", d.ID, "success", "Back online")
-		res.BackOnline = append(res.BackOnline, d.Name)
-	}
-	s.logf("%s: status %s -> %s", d.Name, d.Status, f.Status)
+	return diff
 }
 
 // sane refuses a run whose sources look broken, before anything is marked offline.

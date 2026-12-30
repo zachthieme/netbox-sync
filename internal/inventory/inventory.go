@@ -119,8 +119,8 @@ type Device struct {
 	MAC         string `yaml:"mac"`
 	IP          string `yaml:"ip"`
 	IPInterface string `yaml:"ip_interface"`
-	// Status is a plan: active (default), planned, decommissioning... Not
-	// offline: the daily scan sets offline when it can't see a device.
+	// Status is intent: active (default), planned, decommissioning... Not
+	// offline: whether a device is up is the daily scan's Online field.
 	Status      string `yaml:"status"`
 	Description string `yaml:"description"`
 	Comments    string `yaml:"comments"` // default: the description
@@ -240,7 +240,7 @@ func (inv *Inventory) check() error {
 		}
 		devs[d.Name] = t
 		if d.Status == "offline" {
-			errs = append(errs, fmt.Errorf("device %s: offline is set by the daily scan; use active (or planned, decommissioning)", d.Name))
+			errs = append(errs, fmt.Errorf("device %s: status is intent (active, planned, decommissioning...); whether it's up is the scan's Online field", d.Name))
 		}
 		if !roles[d.Role] {
 			errs = append(errs, fmt.Errorf("device %s: unknown role %q", d.Name, d.Role))

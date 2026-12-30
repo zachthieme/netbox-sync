@@ -18,18 +18,21 @@ NETBOX_TOKEN="$(security find-generic-password -s netbox-api-token -w)" \
 
 ## What the scan may change
 
-The scan never moves cables or devices, so it can't fight `apply`. It owns only:
+The scan never moves cables or devices and never touches Status, so it can't fight
+`apply`. Two fields keep intent and reality apart:
 
-- **Status, between Active and Offline.** An active device the network doesn't see goes
-  Offline; an offline one seen again goes back to Active, each with a journal entry.
-  Other statuses (planned, decommissioning, ...) are plans and belong to the inventory,
-  which can't say `offline`; `apply` leaves a device the scan made Offline alone. If
-  UniFi answers with no clients, or more than half the active devices seem gone at once,
-  the scan stops and changes nothing: that looks like a broken source, not an outage.
+- **Status** (built in) is intent: active, planned, decommissioning. Only the inventory
+  sets it, and the inventory can't say `offline`.
+- **Online** (custom) is what the last scan saw, with **Offline since**, the date it was
+  first found down. Offline since is written once when a device goes down and cleared
+  once when it's back, so a device that stays down costs nothing day to day.
 
-- **Custom fields on devices** (group "Network scan"): `online`, `software` (firmware or
-  Talos and kubelet version), `seen_on` (switch port, AP or uplink as UniFi reports it)
-  and `sync_note`.
+The scan owns only:
+
+- **Custom fields on devices** (group "Network scan"): `online`, `offline_since`,
+  `software` (firmware or Talos and kubelet version), `seen_on` (switch port or uplink as
+  UniFi reports it; just "Wi-Fi" for Wi-Fi clients, so roaming between APs isn't a change)
+  and `sync_note`. A device that goes down or comes back gets a journal entry.
 - **DHCP addresses:** a device with no fixed address in the inventory gets the address it
   is seen at, tagged `observed`, as its primary IPv4. Fixed addresses are only compared.
 - **Unknown clients:** a client no device claims is recorded as an IP address with status
@@ -41,7 +44,7 @@ journal entry to the device. It adds a "Resolved" entry when the disagreement cl
 checks for:
 
 - a device seen on a different switch port, or at a different address;
-- a device online while NetBox says it's planned, staged or failed;
+- a device online while its Status says it's out of service (planned, staged, failed, offline);
 - a node whose Kubernetes role differs from NetBox's.
 
 Fix these by editing the inventory and running `apply`.
@@ -54,7 +57,11 @@ Fix these by editing the inventory and running `apply`.
   `apply` writes carry "netbox-sync apply".
 - **Run summary:** each scan that changes something adds a summary journal entry to the
   site.
-- **Quiet runs:** a run that finds nothing new writes nothing.
+- **Quiet runs:** every field is compared before writing, so a run that finds nothing
+  new writes nothing: no changelog entries, no journal entries.
+- **Safety stop:** if UniFi answers with no clients, or more than half the active devices
+  seem gone at once, the scan stops and writes nothing: that looks like a broken source,
+  not an outage. The job fails, which alerts.
 
 ## Settings
 
