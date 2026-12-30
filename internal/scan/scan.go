@@ -312,8 +312,9 @@ func FieldChanges(f Facts, today string) obj {
 			want["software"] = f.Software
 		}
 		since, _ := cur["offline_since"].(string)
+		inService := f.Device.Status == "active" || f.Device.Status == ""
 		switch {
-		case f.Online:
+		case f.Online || !inService: // a planned device that's off isn't "down"
 			want["offline_since"] = nil
 		case since == "":
 			want["offline_since"] = today

@@ -183,6 +183,12 @@ func TestFieldChanges(t *testing.T) {
 		t.Errorf("came back: offline_since should be cleared, got %v", d)
 	}
 
+	planned := down
+	planned.Device.Status = "planned"
+	if d := FieldChanges(planned, "2026-12-31"); d["offline_since"] != nil {
+		t.Errorf("planned and off: no Offline since, got %v", d)
+	}
+
 	hidden := Facts{Device: NBDevice{Custom: map[string]any{}}}
 	if d := FieldChanges(hidden, "2026-12-31"); len(d) != 0 {
 		t.Errorf("a device the scan can't see gets no fields: %v", d)
