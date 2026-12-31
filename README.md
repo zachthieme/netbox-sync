@@ -17,7 +17,8 @@ inventory file; it's in git history.
 home dashboard: `POST /scan` starts one, unless one is running or ended under 30 seconds
 ago, and `GET /status` says how the last one went. It has no login and can only start the
 same scan, so a network policy should limit who reaches it. `LISTEN` sets its address
-(default `:8080`).
+(default `:8080`). It also looks at the cluster every minute and scans when a new node has
+become ready, so an installed Pi is in NetBox a few minutes after it joins.
 
 `-n` is a dry run (report, don't write), `-v` prints every change, `-profile` the requests made.
 
@@ -40,6 +41,12 @@ The scan owns only:
   and `sync_note`. A device that goes down or comes back gets a journal entry.
 - **DHCP addresses:** a device with no fixed address in NetBox gets the address it
   is seen at, tagged `observed`, as its primary IPv4. Fixed addresses are only compared.
+- **A Pi that joins the cluster:** Omni gives a board a new name when it's installed, so
+  the scan renames the Pi in NetBox, sets its role (`k8s-worker` or `k8s-control-plane`)
+  and writes a new description and comments with its Omni ID, memory and storage. The old
+  text goes in the device's journal. It finds the Pi by address: Kubernetes has the
+  node's, UniFi its MAC, and NetBox the Pi with that MAC on an interface. Only devices
+  whose type starts with "Raspberry Pi" are changed, and only on a single clear match.
 - **Unknown clients:** a client no device claims is recorded as an IP address with status
   DHCP, tagged `discovered`, with its name and MAC. The record goes when the client moves
   to another address or a device in NetBox claims its MAC.

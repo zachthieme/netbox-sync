@@ -5,7 +5,8 @@
 //
 // Fields it owns on a device: the custom fields online, software, seen_on and
 // sync_note; and for devices with no fixed address, the IP and primary_ip4.
-// Unknown clients get an IP address record tagged "discovered".
+// Unknown clients get an IP address record tagged "discovered". A Pi that joins the
+// cluster under a new name also gets that name, its role and a description (join.go).
 package scan
 
 import (
@@ -37,8 +38,11 @@ type NBDevice struct {
 	ID     int
 	Name   string
 	Role   string // slug
+	Model  string // device type
 	Status string
-	MACs   []string // lower case, from its interfaces
+	// Description and Comments are free text.
+	Description, Comments string
+	MACs                  []string // lower case, from its interfaces
 	// MACIface maps each MAC to the interface it's on.
 	MACIface map[string]int
 	// FirstIface is the device's first interface, for an address with no MAC.

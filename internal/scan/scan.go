@@ -29,6 +29,7 @@ type Result struct {
 	Devices, Online, Strangers int
 	NewNotes, Resolved         []string // "device: note"
 	WentOffline, BackOnline    []string // device names
+	Joined                     []string // "old name is now node (role)"
 }
 
 // Today is the date written to Offline since; a variable so tests can fix it.
@@ -48,10 +49,14 @@ func (s *Scanner) Run(ctx context.Context) (Result, error) {
 	if err != nil {
 		return res, err
 	}
+	joins := Joins(snap)
+	snap.rename(joins)
 	facts, strangers := Observe(snap)
 	if err := sane(snap, facts); err != nil {
 		return res, err
 	}
+
+	s.join(ctx, joins, &res)
 
 	primaryOf := map[int]NBDevice{} // observed IP id -> device using it as primary
 	for _, d := range snap.NBDevices {
@@ -161,6 +166,10 @@ func (s *Scanner) snapshot(ctx context.Context) (Snapshot, map[int]obj, error) {
 		if r, ok := d["role"].(obj); ok {
 			nd.Role, _ = r["slug"].(string)
 		}
+		if t, ok := d["device_type"].(obj); ok {
+			nd.Model, _ = t["model"].(string)
+		}
+		nd.Description, nd.Comments = netbox.Str(d, "description"), netbox.Str(d, "comments")
 		nd.Custom, _ = d["custom_fields"].(obj)
 		if p, ok := d["primary_ip4"].(obj); ok {
 			nd.IPID = netbox.ID(p)
@@ -417,6 +426,9 @@ func (s *Scanner) summary(ctx context.Context, res Result) {
 	var b strings.Builder
 	_, _ = fmt.Fprintf(&b, "Network scan: %d devices (%d online), %d unknown clients. Wrote %d created, %d updated, %d deleted.",
 		res.Devices, res.Online, res.Strangers, c.Created, c.Updated, c.Deleted)
+	for _, n := range res.Joined {
+		b.WriteString("\n- Joined the cluster: " + n)
+	}
 	for _, n := range res.NewNotes {
 		b.WriteString("\n- New: " + n)
 	}

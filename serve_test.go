@@ -10,6 +10,8 @@ import (
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"github.com/zachthieme/netbox-sync/internal/kube"
 )
 
 func TestServe(t *testing.T) {
@@ -63,4 +65,26 @@ func TestServe(t *testing.T) {
 		t.Error("can't start again a minute later")
 	}
 	gate <- nil
+}
+
+func TestJoined(t *testing.T) {
+	a, b := kube.Node{Name: "a", Ready: true}, kube.Node{Name: "b", Ready: true}
+	starting := kube.Node{Name: "b"}
+	var j joined
+	for i, step := range []struct {
+		nodes []kube.Node
+		want  bool
+	}{
+		{[]kube.Node{a}, false}, // the ones there at the start aren't new
+		{[]kube.Node{a, starting}, false},
+		{[]kube.Node{a, b}, false}, // Ready once
+		{[]kube.Node{a, b}, true},  // twice
+		{[]kube.Node{a, b}, false}, // only once
+		{[]kube.Node{b}, false},
+		{[]kube.Node{a, b}, false}, // a restarted: not new
+	} {
+		if got := j.look(step.nodes); got != step.want {
+			t.Errorf("step %d = %v, want %v", i, got, step.want)
+		}
+	}
 }

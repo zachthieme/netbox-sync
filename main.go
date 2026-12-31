@@ -50,7 +50,11 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	}
 	cmd := args[0]
 	if cmd == "serve" {
-		return serve(ctx, env("LISTEN", ":8080"), func(ctx context.Context, out io.Writer) error {
+		k, err := cluster()
+		if err != nil {
+			return err
+		}
+		return serve(ctx, env("LISTEN", ":8080"), k, func(ctx context.Context, out io.Writer) error {
 			return run(ctx, []string{"scan"}, out)
 		})
 	}
@@ -93,30 +97,35 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	return nil
 }
 
+// cluster returns the Kubernetes client, or nil when there's no cluster to ask.
+func cluster() (*kube.Client, error) {
+	if api := os.Getenv("KUBE_API"); api != "" {
+		return kube.New(api), nil
+	}
+	return kube.InCluster()
+}
+
 func runScan(ctx context.Context, nb *netbox.Client, out io.Writer) error {
 	key := os.Getenv("UNIFI_API_KEY")
 	if key == "" {
 		return errors.New("set UNIFI_API_KEY")
 	}
 	s := &scan.Scanner{NB: nb, UniFi: unifi.New(env("UNIFI_URL", "https://10.0.0.1"), key), Log: out}
-	if api := os.Getenv("KUBE_API"); api != "" {
-		s.Kube = kube.New(api)
-	} else {
-		k, err := kube.InCluster()
-		if err != nil {
-			return err
-		}
-		if k == nil {
-			_, _ = fmt.Fprintln(out, "not in a cluster and KUBE_API unset: skipping Kubernetes")
-		} else {
-			s.Kube = k
-		}
+	var err error
+	if s.Kube, err = cluster(); err != nil {
+		return err
+	}
+	if s.Kube == nil {
+		_, _ = fmt.Fprintln(out, "not in a cluster and KUBE_API unset: skipping Kubernetes")
 	}
 	res, err := s.Run(ctx)
 	if err != nil {
 		return err
 	}
 	_, _ = fmt.Fprintf(out, "scanned %d devices (%d online), %d unknown clients\n", res.Devices, res.Online, res.Strangers)
+	for _, n := range res.Joined {
+		_, _ = fmt.Fprintln(out, "joined the cluster:", n)
+	}
 	for _, n := range res.NewNotes {
 		_, _ = fmt.Fprintln(out, "new note:", n)
 	}

@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -61,6 +62,9 @@ type Node struct {
 	Ready        bool
 	OS           string // e.g. "Talos (v1.15.2)"
 	Kubelet      string // e.g. "v1.38.1"
+	UUID         string // the machine's; Omni's ID for it
+	Memory       int64  // bytes
+	Storage      int64  // bytes, on the system drive
 }
 
 type nodeList struct {
@@ -81,9 +85,29 @@ type nodeList struct {
 			NodeInfo struct {
 				OSImage        string `json:"osImage"`
 				KubeletVersion string `json:"kubeletVersion"`
+				SystemUUID     string `json:"systemUUID"`
 			} `json:"nodeInfo"`
+			Capacity struct {
+				Memory  string `json:"memory"`
+				Storage string `json:"ephemeral-storage"`
+			} `json:"capacity"`
 		} `json:"status"`
 	} `json:"items"`
+}
+
+// quantity reads a size as nodes report it ("8080088Ki", "997406875648"), or 0.
+func quantity(s string) int64 {
+	unit := int64(1)
+	for suffix, n := range map[string]int64{"Ki": 1 << 10, "Mi": 1 << 20, "Gi": 1 << 30} {
+		if t, ok := strings.CutSuffix(s, suffix); ok {
+			s, unit = t, n
+		}
+	}
+	n, err := strconv.ParseInt(s, 10, 64)
+	if err != nil {
+		return 0
+	}
+	return n * unit
 }
 
 // Nodes lists the cluster's nodes.
@@ -114,7 +138,8 @@ func (c *Client) Nodes(ctx context.Context) ([]Node, error) {
 	}
 	out := make([]Node, 0, len(l.Items))
 	for _, it := range l.Items {
-		n := Node{Name: it.Metadata.Name, OS: it.Status.NodeInfo.OSImage, Kubelet: it.Status.NodeInfo.KubeletVersion}
+		n := Node{Name: it.Metadata.Name, OS: it.Status.NodeInfo.OSImage, Kubelet: it.Status.NodeInfo.KubeletVersion,
+			UUID: it.Status.NodeInfo.SystemUUID, Memory: quantity(it.Status.Capacity.Memory), Storage: quantity(it.Status.Capacity.Storage)}
 		_, n.ControlPlane = it.Metadata.Labels["node-role.kubernetes.io/control-plane"]
 		for _, a := range it.Status.Addresses {
 			if a.Type == "InternalIP" && n.IP == "" && !strings.Contains(a.Address, ":") {
