@@ -305,7 +305,11 @@ func (c *Client) write(ctx context.Context, method, path string, body Obj) Obj {
 	if c.DryRun {
 		res = c.pretend(method, base, id, body)
 	} else {
-		out := c.api(ctx, method, path, body)
+		var payload any // a nil Obj inside an interface would be sent as "null"
+		if body != nil {
+			payload = body
+		}
+		out := c.api(ctx, method, path, payload)
 		if c.err != nil {
 			return Obj{}
 		}
