@@ -193,7 +193,7 @@ func Observe(s Snapshot) ([]Facts, []Stranger) {
 		if f.IP != "" && d.IP != "" && !d.IPObserved && f.IP != d.IP {
 			f.Notes = append(f.Notes, fmt.Sprintf("Seen at %s, but NetBox has %s", f.IP, d.IP))
 		}
-		// Status is intent, set by the inventory; Online is what was seen. Only a
+		// Status is intent, set in NetBox by hand; Online is what was seen. Only a
 		// device meant to be out of service but online is worth a note: an active
 		// device that's down already shows as Online = false.
 		if f.Online && notInService[d.Status] {

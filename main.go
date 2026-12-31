@@ -1,7 +1,8 @@
 // Command netbox-sync keeps NetBox in step with the home lab.
 //
-//	netbox-sync apply [-n] [-v] inventory.yaml   make NetBox match the declared layout
-//	netbox-sync scan  [-n] [-v]                  record what the network reports
+//	netbox-sync scan [-n] [-v]   record what the network reports
+//
+// NetBox is the source of truth for the layout; edit it in the web page.
 //
 // Settings come from the environment: NETBOX_URL (default https://nb.jjforge.io),
 // NETBOX_TOKEN, NETBOX_HOST (optional Host header), UNIFI_URL (default
@@ -22,8 +23,6 @@ import (
 	"time"
 	_ "time/tzdata" // dates in the container's TZ; distroless has no zone files
 
-	"github.com/zachthieme/netbox-sync/internal/apply"
-	"github.com/zachthieme/netbox-sync/internal/inventory"
 	"github.com/zachthieme/netbox-sync/internal/kube"
 	"github.com/zachthieme/netbox-sync/internal/netbox"
 	"github.com/zachthieme/netbox-sync/internal/scan"
@@ -41,8 +40,7 @@ func main() {
 }
 
 const usage = `usage:
-  netbox-sync apply [-n] [-v] [-profile] inventory.yaml
-  netbox-sync scan  [-n] [-v] [-profile]`
+  netbox-sync scan [-n] [-v] [-profile]`
 
 func run(ctx context.Context, args []string, out io.Writer) error {
 	if len(args) == 0 {
@@ -67,16 +65,6 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	start := time.Now()
 	var err error
 	switch cmd {
-	case "apply":
-		if fs.NArg() != 1 {
-			return errors.New(usage)
-		}
-		var inv *inventory.Inventory
-		if inv, err = inventory.Load(fs.Arg(0)); err != nil {
-			return err
-		}
-		nb.Message = "netbox-sync apply"
-		err = apply.Run(ctx, nb, inv)
 	case "scan":
 		err = runScan(ctx, nb, out)
 	default:

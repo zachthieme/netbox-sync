@@ -1,28 +1,27 @@
 # netbox-sync
 
-Keeps [NetBox](https://netbox.dev) in step with the home lab. One binary, two commands:
-
-- **`apply`** makes NetBox match the declared layout in an inventory file: rooms,
-  racks, device types, devices, bays, patch panel, cables, VLANs, prefixes and
-  addresses. The inventory lives in the home-lab repo
-  (`clusters/theverse-lab/apps/netbox/inventory.yaml`); run this after editing it.
-- **`scan`** records what the network reports. A CronJob in the cluster runs it
-  daily. It reads UniFi (adopted devices and connected clients) and Kubernetes (nodes).
+Records what the home lab's network reports in [NetBox](https://netbox.dev).
+NetBox is the source of truth for the layout (racks, devices, cables, VLANs), edited in
+its web page; `scan` adds what UniFi (adopted devices and connected clients) and
+Kubernetes (nodes) report. A CronJob in the cluster runs it daily.
 
 ```bash
-NETBOX_TOKEN="$(security find-generic-password -s netbox-api-token -w)" \
-  go run . apply -n ~/code/home-lab/clusters/theverse-lab/apps/netbox/inventory.yaml
+NETBOX_TOKEN="$(security find-generic-password -s netbox-api-token -w)" UNIFI_API_KEY=... \
+  go run . scan -n
 ```
+
+Until 2026-12-31 there was also an `apply` command that loaded the layout from an
+inventory file; it's in git history.
 
 `-n` is a dry run (report, don't write), `-v` prints every change, `-profile` the requests made.
 
 ## What the scan may change
 
 The scan never moves cables or devices and never touches Status, so it can't fight
-`apply`. Two fields keep intent and reality apart:
+edits made in the web page. Two fields keep intent and reality apart:
 
-- **Status** (built in) is intent: active, planned, decommissioning. Only the inventory
-  sets it, and the inventory can't say `offline`.
+- **Status** (built in) is intent: active, planned, decommissioning. It's set by hand
+  in NetBox; use Online, not Offline, for a device that's merely down.
 - **Online** (custom) is what the last scan saw, with **Offline since**, the date it was
   first found down. Offline since is written once when a device goes down and cleared
   once when it's back, so a device that stays down costs nothing day to day.
@@ -33,11 +32,11 @@ The scan owns only:
   `software` (firmware or Talos and kubelet version), `seen_on` (switch port or uplink as
   UniFi reports it; just "Wi-Fi" for Wi-Fi clients, so roaming between APs isn't a change)
   and `sync_note`. A device that goes down or comes back gets a journal entry.
-- **DHCP addresses:** a device with no fixed address in the inventory gets the address it
+- **DHCP addresses:** a device with no fixed address in NetBox gets the address it
   is seen at, tagged `observed`, as its primary IPv4. Fixed addresses are only compared.
 - **Unknown clients:** a client no device claims is recorded as an IP address with status
   DHCP, tagged `discovered`, with its name and MAC. The record goes when the client moves
-  to another address or a device in the inventory claims its MAC.
+  to another address or a device in NetBox claims its MAC.
 
 The scan writes a disagreement between the network and NetBox to `sync_note`, and adds a
 journal entry to the device. It adds a "Resolved" entry when the disagreement clears. It
@@ -47,14 +46,13 @@ checks for:
 - a device online while its Status says it's out of service (planned, staged, failed, offline);
 - a node whose Kubernetes role differs from NetBox's.
 
-Fix these by editing the inventory and running `apply`.
+Fix these by correcting the record in NetBox (or the network, if the record is right).
 
 ## How changes are logged
 
 - **Changelog:** every write is made as the NetBox user `netbox-sync`, so NetBox's
   changelog (Other > Change Log) shows each change under that name. Each change carries a
   reason in its message, like "netbox-sync scan: AP-Closet seen at 10.0.0.116".
-  `apply` writes carry "netbox-sync apply".
 - **Run summary:** each scan that changes something adds a summary journal entry to the
   site.
 - **Quiet runs:** every field is compared before writing, so a run that finds nothing
@@ -78,7 +76,7 @@ Fix these by editing the inventory and running `apply`.
 
 NetBox on a Raspberry Pi takes about 0.6 s to answer each request, however small. So
 each endpoint is fetched whole once and compared locally, and every write updates that
-copy. `apply` makes about 20 requests and takes about 12 s; a scan that finds nothing new
+copy. A scan that finds nothing new
 takes about 5 s.
 
 ## Development
