@@ -1,6 +1,7 @@
 // Command netbox-sync keeps NetBox in step with the home lab.
 //
 //	netbox-sync scan [-n] [-v]   record what the network reports
+//	netbox-sync serve            wait to be asked for a scan (LISTEN, default :8080)
 //
 // NetBox is the source of truth for the layout; edit it in the web page.
 //
@@ -40,13 +41,19 @@ func main() {
 }
 
 const usage = `usage:
-  netbox-sync scan [-n] [-v] [-profile]`
+  netbox-sync scan [-n] [-v] [-profile]
+  netbox-sync serve`
 
 func run(ctx context.Context, args []string, out io.Writer) error {
 	if len(args) == 0 {
 		return errors.New(usage)
 	}
 	cmd := args[0]
+	if cmd == "serve" {
+		return serve(ctx, env("LISTEN", ":8080"), func(ctx context.Context, out io.Writer) error {
+			return run(ctx, []string{"scan"}, out)
+		})
+	}
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	dry := fs.Bool("n", false, "dry run: report changes without making them")
 	verbose := fs.Bool("v", false, "print every change")

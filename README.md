@@ -13,6 +13,12 @@ NETBOX_TOKEN="$(security find-generic-password -s netbox-api-token -w)" UNIFI_AP
 Until 2026-12-31 there was also an `apply` command that loaded the layout from an
 inventory file; it's in git history.
 
+`netbox-sync serve` waits to be asked for a scan instead, for the "Scan now" button on the
+home dashboard: `POST /scan` starts one, unless one is running or ended under 30 seconds
+ago, and `GET /status` says how the last one went. It has no login and can only start the
+same scan, so a network policy should limit who reaches it. `LISTEN` sets its address
+(default `:8080`).
+
 `-n` is a dry run (report, don't write), `-v` prints every change, `-profile` the requests made.
 
 ## What the scan may change
