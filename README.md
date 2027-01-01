@@ -95,7 +95,7 @@ takes about 5 s.
 
 ## Development
 
-`make test lint`, then `make release` pushes `main`; GitHub Actions builds
+`make test lint vuln`, then `make release` pushes `main`; GitHub Actions builds
 `ghcr.io/zachthieme/netbox-sync:<commit>` for arm64 and amd64.
 
 If GitHub Actions is down or broken, run `make publish` after the push: it builds and
