@@ -146,3 +146,20 @@ func TestEndpoint(t *testing.T) {
 		t.Errorf("%s %d", p, id)
 	}
 }
+
+// NetBox answers a delete that has any body, even "null", with 400 No data provided.
+func TestDeleteSendsNoBody(t *testing.T) {
+	var got []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		got = append(got, r.Method+" "+r.URL.Path+" "+string(b))
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+	c := New(srv.URL, "t", "")
+	c.Message = "test"
+	c.Delete(t.Context(), "ipam/ip-addresses/", 17)
+	if want := "DELETE /api/ipam/ip-addresses/17/ "; c.Err() != nil || len(got) != 1 || got[0] != want {
+		t.Errorf("sent %q, want %q (%v)", got, want, c.Err())
+	}
+}

@@ -75,6 +75,7 @@ func (s *Scanner) Run(ctx context.Context) (Result, error) {
 		s.address(ctx, f, ipObjs, primaryOf, snap.Prefixes, ids)
 		s.facts(ctx, f, &res)
 	}
+	s.leftovers(ctx, ipObjs, primaryOf)
 
 	claimed := map[string]bool{}
 	for _, d := range snap.NBDevices {
@@ -259,6 +260,20 @@ func (s *Scanner) address(ctx context.Context, f *Facts, ipObjs map[int]obj, pri
 		nb.Message = fmt.Sprintf("netbox-sync scan: %s is no longer at %s", d.Name, d.IP)
 		nb.Delete(ctx, "ipam/ip-addresses/", d.IPID)
 		delete(ipObjs, d.IPID)
+	}
+}
+
+// leftovers deletes addresses the scan recorded that no device uses any more. address
+// deletes a device's old one as it moves, but if that fails, the next scan finds the
+// device already at its new address and has no reason to look at the old one.
+func (s *Scanner) leftovers(ctx context.Context, ipObjs map[int]obj, primaryOf map[int]NBDevice) {
+	for id, o := range ipObjs {
+		if _, used := primaryOf[id]; used || !hasTag(o, "observed") {
+			continue
+		}
+		s.NB.Message = fmt.Sprintf("netbox-sync scan: %s is left over; no device uses it", host(netbox.Str(o, "address")))
+		s.NB.Delete(ctx, "ipam/ip-addresses/", id)
+		delete(ipObjs, id)
 	}
 }
 

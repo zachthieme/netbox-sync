@@ -40,7 +40,8 @@ The scan owns only:
   UniFi reports it; just "Wi-Fi" for Wi-Fi clients, so roaming between APs isn't a change)
   and `sync_note`. A device that goes down or comes back gets a journal entry.
 - **DHCP addresses:** a device with no fixed address in NetBox gets the address it
-  is seen at, tagged `observed`, as its primary IPv4. Fixed addresses are only compared.
+  is seen at, tagged `observed`, as its primary IPv4. Fixed addresses are only compared. An `observed`
+  address that's no device's primary any more is deleted.
 - **A Pi that joins the cluster:** Omni gives a board a new name when it's installed, so
   the scan renames the Pi in NetBox, sets its role (`k8s-worker` or `k8s-control-plane`)
   and writes a new description and comments with its Omni ID, memory and storage. The old
