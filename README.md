@@ -97,3 +97,7 @@ takes about 5 s.
 
 `make test lint`, then `make release` pushes `main`; GitHub Actions builds
 `ghcr.io/zachthieme/netbox-sync:<commit>` for arm64 and amd64.
+
+## Licence
+
+[MIT](LICENSE).
