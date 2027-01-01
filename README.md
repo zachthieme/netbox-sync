@@ -98,6 +98,10 @@ takes about 5 s.
 `make test lint`, then `make release` pushes `main`; GitHub Actions builds
 `ghcr.io/zachthieme/netbox-sync:<commit>` for arm64 and amd64.
 
+If GitHub Actions is down or broken, run `make publish` after the push: it builds and
+publishes the same image from this machine. It needs Docker running, and `gh` allowed to
+publish packages (`gh auth refresh -s write:packages`, once per machine).
+
 ## Licence
 
 [MIT](LICENSE).
